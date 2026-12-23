@@ -12,10 +12,21 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = +process.env.PORT || 3000;
 const MOUNTS = [['/vendor/three/', 'node_modules/three/'], ['/vendor/peerjs/', 'node_modules/peerjs/'], ['/shared/', 'shared/'], ['/', 'public/']];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const rooms = new Map();
 
 const server = http.createServer(async (req, res) => {
   try {
     let url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (req.method === 'GET' && url === '/api/salons') {
+      const salons = [];
+      for (const [code, salle] of rooms) {
+        if (salle.public && !salle.pleine) salons.push({ code, map: salle.map, n: salle.joueurs.length, total: salle.total });
+        if (salons.length === 60) break;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(salons));
+      return;
+    }
     if (url === '/') url = '/index.html';
     const [prefix, dir] = MOUNTS.find(m => url.startsWith(m[0]));
     const base = path.join(ROOT, dir), file = path.join(base, url.slice(prefix.length));
@@ -26,7 +37,6 @@ const server = http.createServer(async (req, res) => {
   } catch { res.writeHead(404); res.end('Introuvable'); }
 });
 
-const rooms = new Map();
 const say = (ws, m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
 
 function leave(ws) {
@@ -41,6 +51,7 @@ function handle(ws, m) {
   if (m.k === 'create' && !ws.room) {
     do ws.code = nouveauCode(); while (rooms.has(ws.code));
     rooms.set(ws.code, ws.room = new Salle(m.map, m.total));
+    ws.room.public = m.public === true;
     ws.room.entrer(ws, m.role);
     say(ws, { k: 'room', code: ws.code });
   } else if (m.k === 'join' && !ws.room) {

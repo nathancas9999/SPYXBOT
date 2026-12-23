@@ -3,17 +3,19 @@ import { MAPS, layoutMap, railPos, RAIL } from './maps.js';
 
 export const STEP = 1 / 30;
 export const ROUND_TIME = 120, EXTRACT_TIME = 10, NB_BOTS = 15, NB_MISSIONS = 5, MISSIONS_EQUIPE = 4;
-export const MONTRE = { gain: 12, duree: 2.2, attente: 10 };
+export const MONTRE = { gain: 30, duree: 2.2, attente: 5 };
 export const ST = { idle: 0, walk: 1, act: 2, watch: 3, dead: 4, geste: 5 };
 export const GESTES = ['micro', 'photo', 'parle'];
 const SPEED = 1.7, TURN = 7, RADIUS = .28, RELOAD = 4, PORTEE = 1;
+export const OBSERVATION = 7;
+const RECHARGE_BAVARDAGE = 8;
 
 // tells : maladresses de l'IA espionne. eye : acuité de l'IA sniper.
 export const LEVELS = { facile: { tells: .2, eye: .55 }, normal: { tells: .1, eye: .75 }, difficile: { tells: .03, eye: 1.2 } };
 
 // hint : ce que le sniper sait de la mission.
 export const KINDS = {
-  longue:      { hint: 'Fixer un objet 14 secondes' },
+  longue:      { hint: `Fixer un objet ${OBSERVATION} secondes` },
   orbite:      { hint: "Faire le tour complet d'un objet" },
   tour:        { hint: 'Passer dans toutes les pièces' },
   filature:    { hint: 'Suivre un invité de près' },
@@ -160,7 +162,7 @@ export class Sim {
     Object.assign(this, { spyAI, sniperAI, endless, t: 0, left: ROUND_TIME, over: null, overT: 0, events: [], reports: [], reload: 0, extract: 0, montreA: 0, aim: { a: 0, h: RAIL.h0, yaw: Math.PI, pitch: -.3 } });
     const n = bots + 1;
     // Un ou deux espions, chacun avec ses missions. Le nombre d'invités ne change pas.
-    this.equipe = this.shuffle(Array.from({ length: n }, (_, i) => i)).slice(0, espions).map((id, k) => ({ n: k, id, mort: false, missions: [], input: { mx: 0, mz: 0 } }));
+    this.equipe = this.shuffle(Array.from({ length: n }, (_, i) => i)).slice(0, espions).map((id, k) => ({ n: k, id, mort: false, missions: [], bavardageA: 0, input: { mx: 0, mz: 0 } }));
     this.chars = [];
     for (let id = 0; id < n; id++) {
       const [x, z] = this.freeSpot();
@@ -199,7 +201,7 @@ export class Sim {
     const m = { kind, p: 0, done: false }, P = this.layout.props, agir = P.filter(p => p.def.label), pris = this.missionsProps ||= new Set();
     const objet = l => { const q = l.filter(p => !pris.has(p.index)), p = this.pick(q.length ? q : l); pris.add(p.index); return p; };
     const invite = () => this.pick(this.chars.filter(c => !this.estEspion(c.id) && c.id !== this.cibleId)).id;
-    if (kind === 'longue') { const p = objet(agir); m.prop = p.index; m.txt = `Fixe ${p.def.nom} pendant 14 s`; }
+    if (kind === 'longue') { const p = objet(agir); m.prop = p.index; m.txt = `Fixe ${p.def.nom} pendant ${OBSERVATION} s`; }
     if (kind === 'orbite') { const p = objet(P.filter(q => q.def.tour)); m.prop = p.index; m.vus = 0; m.txt = `Fais le tour complet : ${p.def.nom}`; }
     if (kind === 'tour') { m.vus = 0; m.txt = 'Passe dans toutes les pièces'; }
     if (kind === 'filature') { m.cible = this.cibleId = invite(); m.txt = 'Suis de près'; }
@@ -223,7 +225,7 @@ export class Sim {
     for (const m of S.missions) {
       if (m.done) continue;
       const surPlace = c.mode === 'act' && c.watchT <= 0, prop = c.slot && surPlace ? c.slot.prop : -1;
-      if (m.kind === 'longue') m.p = prop === m.prop ? m.p + dt / 14 : 0;
+      if (m.kind === 'longue') m.p = prop === m.prop ? m.p + dt / OBSERVATION : 0;
       if (m.kind === 'statique') m.p = c.mode === 'idle' && !c.moving && c.watchT <= 0 && Math.hypot(c.x - m.x, c.z - m.z) < .9 ? m.p + dt / 6 : 0;
       if (m.kind === 'filature') { const o = this.chars[m.cible]; if (o.moving && Math.hypot(c.x - o.x, c.z - o.z) < 2.6 && this.nav.clearLine(c.x, c.z, o.x, o.z)) m.p += dt / 9; }
       if (m.kind === 'tour') { this.layout.rooms.forEach((r, i) => { if (Math.hypot(c.x - r.x, c.z - r.z) < 1.5) m.vus |= 1 << i; }); m.p = this.bits(m.vus) / this.layout.rooms.length; }
@@ -313,7 +315,7 @@ export class Sim {
   // Plans de l'IA espionne, pour l'entraînement et les tests
   plan(m) {
     const P = this.layout.props;
-    if (m.kind === 'longue') return [{ act: m.prop, t: 14.4 }];
+    if (m.kind === 'longue') return [{ act: m.prop, t: OBSERVATION + .4 }];
     if (m.kind === 'allerretour') return m.etapes.slice(m.i).map(p => ({ act: p, t: 2.2 }));
     if (m.kind === 'statique') return [{ x: m.x, z: m.z, attend: 6.4 }];
     if (m.kind === 'tour') { const c = this.chars[this.spy], l = this.layout.rooms.filter((r, i) => !(m.vus >> i & 1)), out = []; let p = c; while (l.length) { l.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)); p = l.shift(); out.push({ x: p.x, z: p.z, attend: 0 }); } return out; }
@@ -348,7 +350,13 @@ export class Sim {
     if (c.watchT > 0) { c.watchT -= dt; return; }
     if (c.slot && c.slot.by !== c.id) return this.choose(c);
     if (espion && this.left < 28 && this.t > this.montreA && !this.extract && c.mode !== 'geste') return this.regarderMontre(c);
-    if (c.mode === 'idle') { if ((c.timer -= dt) <= 0) this.choose(c); }
+    if (c.mode === 'idle') {
+      if ((c.timer -= dt) <= 0) {
+        const invite = !espion && this.rng() < .18 ? this.inviteProche(c) : null;
+        if (invite) this.lancerGeste(c, { kind: 'contact', cible: invite.id });
+        else this.choose(c);
+      }
+    }
     else if (c.mode === 'suivre') this.suivre(c, dt);
     else if (c.mode === 'walk') {
       if (espion && c.glitchT <= 0 && this.rng() < this.level.tells * dt) { c.glitchT = this.rand(.3, .7); c.glitchYaw = this.rng() < .5 ? null : this.rand(-1.4, 1.4); }
@@ -371,6 +379,17 @@ export class Sim {
     }
     return best;
   }
+  inviteProche(c) {
+    let invite = null, distance = 1.5;
+    for (const o of this.chars) {
+      if (o === c || o.mode === 'dead') continue;
+      const d = Math.hypot(o.x - c.x, o.z - c.z);
+      if (d >= distance || !this.nav.clearLine(c.x, c.z, o.x, o.z)) continue;
+      invite = o;
+      distance = d;
+    }
+    return invite;
+  }
   /** Mission à geste réalisable ici, s'il y en a une. */
   special(S = this.equipe[0]) {
     const c = this.chars[S.id];
@@ -389,8 +408,9 @@ export class Sim {
   }
   regarderMontre(c) {
     if (this.t < this.montreA || this.extract) return;
-    c.watchT = MONTRE.duree; this.montreA = this.t + MONTRE.duree + MONTRE.attente;
-    this.montreFin = this.t + MONTRE.duree - .2;
+    c.watchT = MONTRE.duree;
+    this.montreFin = this.t + MONTRE.duree;
+    this.montreA = this.montreFin + MONTRE.attente;
   }
   setInput(i, n = 0) {
     const mx = +i.mx || 0, mz = +i.mz || 0, l = Math.hypot(mx, mz);
@@ -400,6 +420,13 @@ export class Sim {
     const S = this.equipe[n], c = this.chars[S.id];
     if (this.over || S.mort || this.spyAI || c.watchT > 0) return;
     if (kind === 'watch') this.regarderMontre(c);
+    if (kind === 'bluff' && c.mode === 'idle' && this.t >= S.bavardageA && !this.extract) {
+      const invite = this.inviteProche(c);
+      if (invite) {
+        this.lancerGeste(c, { kind: 'contact', cible: invite.id });
+        S.bavardageA = this.t + RECHARGE_BAVARDAGE;
+      }
+    }
     if (kind === 'act' && c.mode === 'idle') { const s = this.nearSlot(-1, c); if (s) { this.take(c, s); c.mode = 'settle'; } }
     if (kind === 'special' && c.mode !== 'geste') { const m = this.special(S); if (m) { if (m.kind !== 'contact' && c.slot?.prop !== m.prop) this.take(c, this.nearSlot(m.prop, c)); this.lancerGeste(c, m); } }
   }
@@ -435,7 +462,8 @@ export class Sim {
   }
   finish(winner, reason, shot = -1) {
     if (this.over) return;
-    this.over = { winner, reason, shot, spy: this.spy, spies: this.equipe.map(S => S.id) };
+    const bilan = this.equipe.map(S => ({ id: S.id, faites: S.missions.filter(m => m.done).length, total: S.missions.length }));
+    this.over = { winner, reason, shot, spy: this.spy, spies: this.equipe.map(S => S.id), bilan };
     this.emit('over');
   }
 
@@ -452,7 +480,8 @@ export class Sim {
       if (cos < .95 || !this.visible(c, o)) continue;
       vus.push(c);
       let s = 0;
-      if (st === ST.geste) s += .55; if (st === ST.watch) s += .5;
+      if (st === ST.geste && c.geste.kind !== 'contact') s += .55;
+      if (st === ST.watch) s += .5;
       if (b.still > 2.9) s += .2; if (c.actT > 9 && c.mode === 'act') s += .16;
       if (b.flips > 4.6) s += .16 * (b.flips - 4.6); if (b.turn > 7) s += .1 * (b.turn - 7); if (c.push > .35) s += .2;
       c.sus += s * eye * (c.id === h.target ? 1 : cos > .985 ? .6 : .25) * dt;
@@ -516,8 +545,11 @@ export class Sim {
     };
     if (role === 'spy') {
       const S = this.equipe[n], A = this.equipe.find(q => q !== S), c = this.chars[S.id], fini = this.over || S.mort, near = c.mode === 'idle' && !fini ? this.nearSlot(-1, c) : null, sp = fini || c.mode === 'geste' ? null : this.special(S);
+      const invite = !fini && !this.extract && c.mode === 'idle' && c.watchT <= 0 && this.t >= S.bavardageA ? this.inviteProche(c) : null;
       s.spy = {
         you: S.id, mort: S.mort, ally: A ? { id: A.id, mort: A.mort, fait: A.missions.filter(m => m.done).length, total: A.missions.length } : null, mode: c.mode, near: near ? near.prop : -1, special: sp ? sp.kind : null, montre: r(Math.max(0, this.montreA - this.t)),
+        montreActive: !!this.montreFin,
+        bavardage: invite?.id ?? -1,
         missions: S.missions.map(m => ({ kind: m.kind, txt: m.txt, cible: m.cible, p: r(Math.min(1, m.p)), done: m.done, rep: this.reperes(m) })),
       };
       s.aim = { a: r(this.aim.a), h: r(this.aim.h), yaw: r(this.aim.yaw), pitch: r(this.aim.pitch) };

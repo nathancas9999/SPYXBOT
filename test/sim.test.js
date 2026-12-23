@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAPS, layoutMap } from '../shared/maps.js';
-import { KINDS, MONTRE, Nav, ROUND_TIME, Sim, ST, viser } from '../shared/sim.js';
+import { KINDS, MONTRE, Nav, ROUND_TIME, Sim, ST, STEP, viser } from '../shared/sim.js';
 
 for (const map of MAPS) {
   const l = layoutMap(map), nav = new Nav(l);
@@ -55,7 +55,58 @@ test('regarder sa montre ajoute du temps, avec un délai, et les bots ne le font
   sim.spyAction('watch');
   for (let i = 0; i < 900; i++) { sim.step(); sim.spyAction(i < 100 ? 'watch' : 'rien'); sim.chars.forEach(c => { if (sim.stateOf(c) === ST.watch) vus.add(c.id); }); }
   assert.deepEqual([...vus], [sim.spy]);
-  assert.ok(Math.abs(sim.left - (ROUND_TIME - 30 + MONTRE.gain)) < .1);
+  assert.ok(Math.abs(sim.left - ROUND_TIME) < .1);
+});
+test('la montre donne 30 secondes et se recharge en 5 secondes après le geste', () => {
+  const sim = new Sim({ seed: 5, espions: 2 });
+  sim.spyAction('watch', 0);
+  assert.equal(sim.snapshot('spy', 1).spy.montreActive, true);
+  let bonus;
+  for (let i = 0; i <= Math.ceil(MONTRE.duree / STEP) && !bonus; i++) {
+    sim.step();
+    bonus = sim.drain().find(e => e.type === 'montre');
+  }
+  assert.equal(bonus?.gain, 30);
+  const recharge = sim.snapshot('spy', 1).spy;
+  assert.equal(recharge.montreActive, false);
+  assert.ok(recharge.montre <= 5 && recharge.montre > 5 - STEP);
+  sim.spyAction('watch', 1);
+  assert.equal(sim.snapshot('spy', 1).spy.montreActive, false);
+  while (sim.t < sim.montreA) sim.step();
+  sim.spyAction('watch', 1);
+  assert.equal(sim.stateOf(sim.chars[sim.equipe[1].id]), ST.watch);
+});
+test('fixer un objet valide la mission après sept secondes', () => {
+  const sim = new Sim({ seed: 5, kinds: ['longue'] }), [S] = sim.equipe, [m] = S.missions;
+  const c = sim.chars[S.id], slot = sim.layout.slots.find(s => s.prop === m.prop);
+  sim.take(c, slot);
+  c.mode = 'act';
+  for (let i = 1; i < 7 / STEP; i++) sim.suivreMissions(S, STEP);
+  assert.equal(m.done, false);
+  sim.suivreMissions(S, STEP);
+  assert.equal(m.done, true);
+});
+test('le bavardage ressemble à un contact sans valider la mission', () => {
+  const sim = new Sim({ seed: 5, bots: 1, kinds: ['contact'] }), [S] = sim.equipe, [contact] = S.missions;
+  const c = sim.chars[S.id], invite = sim.chars[contact.cible];
+  const { x, z } = sim.layout.rooms[0];
+  Object.assign(c, { x, z });
+  Object.assign(invite, { x: x + .7, z });
+  assert.equal(sim.snapshot('spy').spy.bavardage, invite.id);
+  sim.spyAction('bluff');
+  const geste = sim.snapshot('sniper').chars[c.id].slice(3);
+  assert.equal(geste[0], ST.geste);
+  for (let i = 0; i < 100; i++) {
+    sim.t += STEP;
+    sim.driveHuman(c, S.input, STEP);
+    sim.suivreMissions(S, STEP);
+  }
+  assert.equal(contact.p, 0);
+  assert.equal(sim.reports.length, 0);
+  sim.spyAction('bluff');
+  assert.equal(c.mode, 'idle');
+  sim.spyAction('special');
+  assert.deepEqual(sim.snapshot('sniper').chars[c.id].slice(3), geste);
 });
 test('E ne déplace pas l\'espion et le fait pivoter par le plus court chemin', () => {
   const sim = new Sim({ seed: 6 }), c = sim.chars[sim.spy], s = sim.layout.slots.find(q => q.by < 0);

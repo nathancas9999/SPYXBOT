@@ -13,32 +13,87 @@
 
 <section id="charge"><p class="titre">SPY<b>X</b>BOT</p><div class="barre"><i></i></div><p id="etape">Préparation des textures…</p></section>
 
-<section id="menu" hidden>
-  <h1 class="titre">SPY<b>X</b>BOT</h1>
-  <p class="pitch">Quinze bots, un humain déguisé, une balle.</p>
-  <div class="duel">
-    <h2>Jouer entre amis</h2>
-    <div class="ligne"><span id="lTotal">Joueurs</span><div class="choix" id="total" role="group" aria-labelledby="lTotal"></div></div>
-    <div class="ligne"><span id="lDuo">Je commence en</span><div class="choix" id="duo" role="group" aria-labelledby="lDuo"></div></div>
-    <button id="creer">Créer une partie</button>
-    <form id="rejoindre"><label for="code">ou rejoindre avec un code</label><input id="code" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false"><button>Rejoindre</button></form>
+<section id="menu" data-ecran="accueil" hidden>
+  <header class="menuEntete">
+    <button class="logo" type="button" data-ouvrir="accueil" aria-label="SPYXBOT, accueil">SPY<b>X</b>BOT</button>
+    <button class="navigation" type="button" data-ouvrir="reglages">Réglages</button>
+  </header>
+  <div class="menuCorps">
+    <article id="ecran-accueil" class="accueil">
+      <h1 class="titre" tabindex="-1">SPY<b>X</b>BOT</h1>
+      <p class="pitch">Un espion dans la foule. Une balle pour le trouver.</p>
+      <button class="primaire jouer" type="button" data-ouvrir="jouer">Jouer <span aria-hidden="true">→</span></button>
+    </article>
+    <article id="ecran-jouer" class="ecran" hidden>
+      <button class="retour" type="button" data-ouvrir="accueil">← Accueil</button>
+      <h2 tabindex="-1">Jouer</h2>
+      <div class="cartesMode">
+        <button class="carteMode" type="button" data-ouvrir="solo"><strong>Solo</strong><span>Entraîne-toi contre l’IA.</span><i aria-hidden="true">↗</i></button>
+        <button class="carteMode" type="button" data-ouvrir="multi"><strong>Multijoueur</strong><span>Joue à deux ou à trois.</span><i aria-hidden="true">↗</i></button>
+      </div>
+    </article>
+    <article id="ecran-solo" class="ecran" hidden>
+      <button class="retour" type="button" data-ouvrir="jouer">← Jouer</button>
+      <h2 tabindex="-1">Solo contre l’IA</h2>
+      <div class="champ"><span id="lRole">Ton rôle</span><div class="choix roles" id="roles" role="group" aria-labelledby="lRole"></div></div>
+      <div class="champ"><span id="lMap">Lieu</span><div class="choix" id="maps" role="group" aria-labelledby="lMap"></div></div>
+      <div class="champ"><span id="lNiv">Difficulté</span><div class="choix" id="niveaux" role="group" aria-labelledby="lNiv"></div></div>
+      <button id="jouerSolo" class="primaire" type="button">Lancer la partie <span aria-hidden="true">→</span></button>
+    </article>
+    <article id="ecran-multi" class="ecran" hidden>
+      <button class="retour" type="button" data-ouvrir="jouer">← Jouer</button>
+      <h2 tabindex="-1">Multijoueur</h2>
+      <div class="cartesMode">
+        <button class="carteMode" type="button" data-ouvrir="salons"><strong>Rejoindre</strong><span>Salons publics et codes d’invitation</span><i aria-hidden="true">↗</i></button>
+        <button class="carteMode" type="button" data-ouvrir="creer"><strong>Créer un salon</strong><span>Choisis le lieu et qui peut rejoindre.</span><i aria-hidden="true">↗</i></button>
+      </div>
+    </article>
+    <article id="ecran-salons" class="ecran" hidden>
+      <button class="retour" type="button" data-ouvrir="multi">← Multijoueur</button>
+      <h2 tabindex="-1">Rejoindre une partie</h2>
+      <div class="listeEntete"><h3>Salons publics</h3><button id="actualiser" type="button">Actualiser</button></div>
+      <p id="listeEtat" role="status"></p>
+      <ul id="listeSalons" aria-label="Salons publics"></ul>
+      <form id="rejoindre"><label for="code">Code d’invitation</label><input id="code" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" required><button class="primaire">Rejoindre</button></form>
+    </article>
+    <article id="ecran-creer" class="ecran" hidden>
+      <button class="retour" type="button" data-ouvrir="multi">← Multijoueur</button>
+      <h2 tabindex="-1">Créer un salon</h2>
+      <div class="champ"><span id="lPublic">Visibilité</span><div class="choix" id="visibilite" role="group" aria-labelledby="lPublic"></div></div>
+      <p id="visibiliteInfo" class="champInfo"></p>
+      <div class="champ"><span id="lTotal">Joueurs</span><div class="choix" id="total" role="group" aria-labelledby="lTotal"></div></div>
+      <div class="champ"><span id="lDuo">Ton rôle</span><div class="choix" id="duo" role="group" aria-labelledby="lDuo"></div></div>
+      <div class="champ"><span id="lMapMulti">Lieu</span><div class="choix" id="mapsMulti" role="group" aria-labelledby="lMapMulti"></div></div>
+      <button id="creer" class="primaire" type="button">Créer le salon <span aria-hidden="true">→</span></button>
+    </article>
+    <article id="ecran-reglages" class="ecran" hidden>
+      <button class="retour" type="button" data-retour-reglages>← Retour</button>
+      <h2 tabindex="-1">Réglages</h2>
+      <div class="champ"><span id="lImg">Graphismes</span><div class="choix" id="images" role="group" aria-labelledby="lImg"></div></div>
+      <div class="champ"><label for="sensibilite">Sensibilité souris</label><div class="reglageCurseur"><input id="sensibilite" type="range" min="40" max="200" step="5" value="100"><output id="sensibiliteValeur" for="sensibilite">100 %</output></div></div>
+      <p class="champInfo"><kbd>Échap</kbd> libère la souris pendant la partie.</p>
+    </article>
+    <p id="info" role="status"></p>
   </div>
-  <div class="ligne"><span id="lMap">Map</span><div class="choix" id="maps" role="group" aria-labelledby="lMap"></div></div>
-  <div class="ligne"><span id="lImg">Graphismes</span><div class="choix" id="images" role="group" aria-labelledby="lImg"></div></div>
-  <div class="solo">
-    <h3>Entraînement contre l'IA</h3>
-    <div class="ligne"><span id="lNiv">Difficulté</span><div class="choix" id="niveaux" role="group" aria-labelledby="lNiv"></div></div>
-    <div class="ligne"><span>M'entraîner en</span><div class="choix"><button data-role="spy">Espion</button><button data-role="sniper">Sniper</button></div></div>
-  </div>
-  <p id="info" role="status"></p>
+  <footer class="menuPied"><span id="lieuApercu"></span></footer>
 </section>
 
-<section id="attente" hidden><p id="attenteNom">Code de la partie</p><p id="codeGrand"></p><p id="attenteTxt"></p><button id="copier" hidden>Copier le lien d'invitation</button><button id="annuler">Annuler</button></section>
+<section id="attente" aria-labelledby="attenteNom" hidden>
+  <div class="salonCarte">
+    <button id="annuler" class="retour" type="button">← Multijoueur</button>
+    <p id="salonType" class="champInfo"></p>
+    <h2 id="attenteNom" tabindex="-1">Connexion</h2>
+    <div class="salonChiffres" id="salonChiffres" hidden><div id="salonCode"><span>Code</span><strong id="codeGrand"></strong></div><div><span>Joueurs</span><strong id="salonJoueurs"></strong></div></div>
+    <p id="attenteTxt" role="status"></p>
+    <button id="copier" type="button" hidden>Copier le lien d’invitation</button>
+  </div>
+</section>
 
 <section id="hud" hidden>
-  <div id="temps">2:00</div>
-  <div id="montre"></div>
+  <div id="chrono"><span id="roleHud"></span><strong id="temps"></strong><span id="phase"></span></div>
+  <div id="montre" hidden><kbd>F</kbd> <span id="montreTexte"></span></div>
   <div id="gauche"></div>
+  <aside id="dossier" aria-labelledby="dossierTitre" hidden><h3 id="dossierTitre">Carnet des suspects</h3><ul id="dossierListe"></ul></aside>
   <div id="annonce" role="status"></div>
   <div id="invite"></div>
   <div id="touches"></div>
@@ -47,8 +102,16 @@
   <div id="danger"></div>
 </section>
 
-<section id="pause" hidden><h2>Pause</h2><button id="reprendre">Reprendre</button><button class="menuBtn">Quitter vers le menu</button></section>
-<section id="fin" hidden><h2 id="finTitre"></h2><p id="finTxt"></p><div><button id="rejouer">Rejouer</button><button class="menuBtn">Menu</button></div></section>
+<section id="pause" aria-labelledby="pauseTitre" hidden>
+  <div class="pauseCarte">
+    <h2 id="pauseTitre">Pause</h2>
+    <p><kbd>Échap</kbd> libère la souris.</p>
+    <p id="verrouInfo" role="status"></p>
+    <button id="reprendre">Reprendre</button>
+    <button class="menuBtn">Quitter vers le menu</button>
+  </div>
+</section>
+<section id="fin" hidden><h2 id="finTitre"></h2><p id="finTxt"></p><ul id="finBilan" aria-label="Missions accomplies"></ul><div><button id="rejouer">Rejouer</button><button class="menuBtn">Menu</button></div></section>
 <script>
 // Toute panne pendant le chargement s'affiche, au lieu de laisser la page figée.
 (() => {

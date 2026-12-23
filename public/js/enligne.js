@@ -4,6 +4,7 @@ import { Canal, Relais, RELAIS, hasard } from './relais.js';
 import { nouveauCode, Salle } from 'shared/salle.js';
 
 const PREFIXE = 'spyxbot-v3-', SUJET = 'spyxbot-v3/', SILENCE = 9000, DIRECT = 5000;
+const ANNUAIRE = SUJET + 'salons';
 // ?relais dans l'adresse saute la connexion directe, pour essayer le secours.
 const SANS_DIRECT = new URLSearchParams(location.search).has('relais');
 // Un onglet en arrière-plan ralentit ses minuteurs, pas ceux d'un worker : la partie de l'autre continue.
@@ -14,6 +15,33 @@ function minuteur(f, ms = 1000 / 30) {
 let lib = null;
 const charger = () => lib ||= new Promise((ok, non) => { const s = document.createElement('script'); s.src = './vendor/peerjs/dist/peerjs.min.js'; s.onload = () => ok(window.Peer); s.onerror = () => { lib = null; s.remove(); non(); }; document.head.append(s); });
 const PANNES = { 'peer-unavailable': 'Aucune partie avec ce code. Vérifie les 4 lettres.', 'browser-incompatible': 'Ce navigateur ne permet pas le jeu en ligne.' };
+
+// Chaque recherche a sa propre boîte de réponse. Les relais ne gardent aucune annonce.
+export function chercherSalons(signal) {
+  return new Promise((ok, non) => {
+    const id = hasard(18), salons = new Map(), relais = [];
+    let connecte = false;
+    const fermer = () => {
+      clearTimeout(fin); clearTimeout(relance);
+      signal.removeEventListener('abort', annuler);
+      for (const r of relais) r.fermer();
+    };
+    const annuler = () => { fermer(); non(signal.reason); };
+    const relance = setTimeout(() => { for (const r of relais) r.dire(ANNUAIRE, { id }); }, 1450);
+    const fin = setTimeout(() => {
+      fermer();
+      if (connecte) ok([...salons.values()]);
+      else non(new Error('Annuaire indisponible.'));
+    }, 3500);
+    signal.addEventListener('abort', annuler, { once: true });
+    if (signal.aborted) { annuler(); return; }
+    for (const url of RELAIS) {
+      relais.push(new Relais(url, `${ANNUAIRE}/${id}`, m => {
+        if (typeof m.code === 'string' && /^[A-Z]{4}$/.test(m.code) && salons.size < 60) salons.set(m.code, m);
+      }, r => { connecte = true; r.dire(ANNUAIRE, { id }); }));
+    }
+  });
+}
 
 /** Même contrat qu'un WebSocket simplifié : dire(message), fermer(), et recu(message) à l'arrivée. */
 export class Ligne {
@@ -37,13 +65,22 @@ export class Ligne {
 
   // ---------- Créateur : arbitre la partie ----------
   heberger(premier) {
-    const salle = this.salle = new Salle(premier.map, premier.total, minuteur), moi = this.moi = { dire: m => queueMicrotask(() => this.recu(m)) };
+    this.public = premier.public === true;
+    const salle = this.salle = new Salle(premier.map, premier.total, minuteur), moi = this.moi = { dire: m => {
+      if (m.k === 'start') this.fermerAnnuaire?.();
+      queueMicrotask(() => this.recu(m));
+    } };
     this.gens = new Map(); this.envoyer = m => salle.recevoir(moi, m);
     salle.entrer(moi, premier.role); this.ouvrirCode();
   }
   ouvrirCode(essais = 0) {
     const code = nouveauCode(); let dit = false, direct = false, secours = false;
-    const annoncer = () => { if (!dit) { dit = true; this.recu({ k: 'room', code }); } };
+    const annoncer = () => {
+      if (dit) return;
+      dit = true;
+      if (this.public && !this.salle.pleine) this.ouvrirAnnuaire(code);
+      this.recu({ k: 'room', code });
+    };
     this.accueil = RELAIS.map(u => new Relais(u, `${SUJET}${code}/accueil`, m => { if (typeof m.id === 'string' && /^\w{8,16}$/.test(m.id)) this.parRelais(code, m.id); }, () => { secours = true; if (SANS_DIRECT || direct === null) annoncer(); }));
     const pouls = minuteur(() => { for (const r of this.accueil) r.battre(); }, 25000); this.fins.push(pouls);
     this.apres(() => { if (secours) annoncer(); }, 4000); this.apres(() => { if (dit) return; if (secours) annoncer(); else this.panne(); }, 12000);
@@ -60,6 +97,15 @@ export class Ligne {
       });
       peer.on('connection', conn => conn.on('open', () => this.parDirect(conn)));
     }, () => { direct = null; if (secours) annoncer(); });
+  }
+  ouvrirAnnuaire(code) {
+    const { salle } = this;
+    const relais = RELAIS.map(url => new Relais(url, ANNUAIRE, (m, r) => {
+      if (salle.pleine || typeof m.id !== 'string' || !/^[a-z0-9]{18}$/.test(m.id)) return;
+      r.dire(`${ANNUAIRE}/${m.id}`, { code, map: salle.map, n: salle.joueurs.length, total: salle.total });
+    }));
+    const stop = minuteur(() => { for (const r of relais) r.battre(); }, 25000);
+    this.fermerAnnuaire = () => { stop(); for (const r of relais) r.fermer(); this.fermerAnnuaire = null; };
   }
   parDirect(conn) {
     const id = conn.metadata?.id || conn.connectionId;
@@ -116,6 +162,7 @@ export class Ligne {
   dire(m) { this.envoyer?.(m); }
   fermer() {
     if (this.ferme) return; this.ferme = true; removeEventListener('pagehide', this.quitter);
+    this.fermerAnnuaire?.();
     this.salle?.quitter(this.moi); for (const f of this.fins) f(); for (const r of this.accueil || []) r.fermer();
     const p = this.peer; setTimeout(() => p?.destroy(), 150);
   }

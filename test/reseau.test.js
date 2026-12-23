@@ -10,11 +10,16 @@ test('une partie à deux se crée, se joue et protège l\'identité de l\'espion
   assert.equal((await fetch(`http://localhost:${port}/..%2fserver.js`)).status, 404);
   const open = () => new Promise(r => { const ws = new WebSocket(`ws://localhost:${port}`); ws.log = []; ws.on('message', m => ws.log.push(JSON.parse(m))); ws.on('open', () => r(ws)); });
   const until = async (ws, f) => { for (let i = 0; i < 100; i++) { const m = ws.log.find(f); if (m) return m; await new Promise(r => setTimeout(r, 30)); } throw new Error('message attendu non reçu'); };
-  const a = await open(), b = await open(), tell = (ws, m) => ws.send(JSON.stringify(m));
-  t.after(() => { a.close(); b.close(); });
+  const a = await open(), b = await open(), c = await open(), tell = (ws, m) => ws.send(JSON.stringify(m));
+  t.after(() => { a.close(); b.close(); c.close(); });
+  const salons = () => fetch(`http://localhost:${port}/api/salons`).then(r => r.json());
   tell(b, { k: 'join', code: 'ZZZZ' }); await until(b, m => m.k === 'err');
   tell(a, { k: 'create', map: 'bureau', role: 'spy' });
   const { code } = await until(a, m => m.k === 'room');
+  assert.deepEqual(await salons(), []);
+  tell(c, { k: 'create', map: 'penthouse', role: 'spy', public: true, total: 3 });
+  const { code: publicCode } = await until(c, m => m.k === 'room');
+  assert.deepEqual(await salons(), [{ code: publicCode, map: 'penthouse', n: 1, total: 3 }]);
   tell(b, { k: 'join', code });
   assert.deepEqual(await until(a, m => m.k === 'start'), { k: 'start', role: 'spy', map: 'bureau', total: 2 });
   assert.equal((await until(b, m => m.k === 'start')).role, 'sniper');
@@ -27,6 +32,14 @@ test('une partie à deux se crée, se joue et protège l\'identité de l\'espion
   for (const [mx, mz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { tell(a, { k: 'in', mx, mz }); await new Promise(r => setTimeout(r, 450)); }
   await until(a, m => m.k === 'snap' && Math.hypot(m.s.chars[s.spy.you][0] - x, m.s.chars[s.spy.you][1] - z) > .2);
   a.close(); await until(b, m => m.k === 'left');
+  const d = await open(), e = await open();
+  t.after(() => { d.close(); e.close(); });
+  tell(d, { k: 'join', code: publicCode });
+  await until(c, m => m.k === 'salon' && m.n === 2);
+  assert.deepEqual(await salons(), [{ code: publicCode, map: 'penthouse', n: 2, total: 3 }]);
+  tell(e, { k: 'join', code: publicCode });
+  await until(c, m => m.k === 'start');
+  assert.deepEqual(await salons(), []);
 });
 
 test('salle à trois : salon, rôles, événements privés, rotation du sniper', async () => {

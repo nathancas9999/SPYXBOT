@@ -18,11 +18,36 @@ function ciel(A, dir) {
     fragmentShader: `varying vec3 v; uniform vec3 dir, sol, ze, ho, br; uniform float t, nu, nuit, disque; ${HASH}
       float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hs(i), hs(i + vec2(1., 0.)), f.x), mix(hs(i + vec2(0., 1.)), hs(i + 1.), f.x), f.y); }
       float fb(vec2 p) { float s = 0., a = .5; for (int i = 0; i < 6; i++) { s += a * n2(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= .5; } return s; }
-      void main() { vec3 d = normalize(v); float h = max(d.y, 0.), c = max(dot(d, dir), 0.); vec3 k = mix(ho, ze, pow(h, .42));
-        k += sol * (pow(c, 7.) * .28 * (1. - nuit * .8) + pow(c, 90.) * .7 * (1. - nuit * .6)); k += sol * disque * smoothstep(mix(.99965, .99982, nuit), .99995, c) * mix(60., 9., nuit);
-        if (nuit > .5) { vec2 g = vec2(atan(d.x, d.z) * 130., d.y * 170.); vec2 i = floor(g); float s = hs(i); if (s > .985) k += vec3(.9, .95, 1.1) * smoothstep(.4, 0., length(fract(g) - .5)) * (s - .985) * 90. * h * (.7 + .3 * sin(t * 2. + s * 900.)); }
-        if (d.y > .01) { vec2 q = d.xz / (d.y + .16) * 1.25 + t * .004; float w = fb(q + fb(q * 1.7) * .7), a = smoothstep(.5, .82, w) * nu * smoothstep(.01, .16, d.y), l = clamp((fb(q + dir.xz * .16) - w) * -2.6 + .55, 0., 1.); vec3 nc = mix(mix(ho, ze, .55) * .62 + .02 * (1. - nuit), sol * (1. - nuit * .93) * 1.15 + ho * .35, l); k = mix(k, nc, a * .88); }
-        k = mix(br, k, smoothstep(-.03, .09, d.y)); gl_FragColor = vec4(k, 1.); }`,
+      void main() {
+        vec3 d = normalize(v);
+        float h = max(d.y, 0.), c = max(dot(d, dir), 0.);
+        vec3 k = mix(ho, ze, pow(h, .38));
+        k += sol * (pow(c, 7.) * mix(.32, .04, nuit) + pow(c, 90.) * mix(.72, .12, nuit));
+        if (nuit > .5) {
+          vec2 g = vec2(atan(d.x, d.z) * 130., d.y * 170.);
+          float s = hs(floor(g)), etoile = 1. - smoothstep(.06, .38, length(fract(g) - .5));
+          k += mix(vec3(.64, .79, 1.), vec3(1., .8, .61), fract(s * 493.)) * etoile
+            * pow(smoothstep(.958, 1., s), 2.) * smoothstep(.04, .45, h);
+          vec3 bord = normalize(cross(dir, vec3(0., 1., 0.)));
+          float cratere = n2(vec2(dot(d, bord), d.y - dir.y) * 310.);
+          k += sol * disque * smoothstep(.99959, .99962, c) * (2.1 + cratere * 1.6);
+        } else {
+          k += sol * disque * smoothstep(.99975, .99987, c) * 22.;
+        }
+        if (d.y > .01) {
+          vec2 p = d.xz / (h + .16);
+          vec2 q = p * 1.55 + t * vec2(.007, -.003);
+          float w = fb(q + fb(q * 1.45) * .8);
+          float a = smoothstep(.43, .71, w) * nu * smoothstep(.01, .18, h);
+          float l = clamp((w - fb(q + dir.xz * .24)) * 4. + .38, 0., 1.);
+          float voile = smoothstep(.47, .78, n2(p * vec2(.86, 2.6) - t * .002));
+          k = mix(k, mix(ho, sol, .16), voile * mix(.24, .12, nuit) * smoothstep(.07, .42, h));
+          vec3 ombre = mix(ho, ze, .63) * mix(.72, .56, nuit);
+          vec3 clair = mix(ho * .42 + sol * .75, ze * .95 + sol * .055, nuit);
+          k = mix(k, mix(ombre, clair, l), a * .94);
+        }
+        gl_FragColor = vec4(mix(br, k, smoothstep(-.04, .095, d.y)), 1.);
+      }`,
   });
   const s = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 32), m); s.frustumCulled = false; s.renderOrder = -10; return s;
 }
