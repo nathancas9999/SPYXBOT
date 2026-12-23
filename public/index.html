@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPYXBOT</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23141b1d'/><circle cx='16' cy='16' r='8' fill='none' stroke='%23ff4b3a' stroke-width='3'/><path d='M16 3v8M16 21v8M3 16h8M21 16h8' stroke='%23ff4b3a' stroke-width='3'/></svg>">
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/", "shared/": "./shared/" } }</script>
+</head>
+<body>
+<canvas id="vue"></canvas>
+
+<section id="charge"><p class="titre">SPY<b>X</b>BOT</p><div class="barre"><i></i></div><p id="etape">Préparation des textures…</p></section>
+
+<section id="menu" hidden>
+  <h1 class="titre">SPY<b>X</b>BOT</h1>
+  <p class="pitch">Quinze bots, un humain déguisé, une balle.</p>
+  <div class="duel">
+    <h2>Jouer à deux</h2>
+    <div class="ligne"><span id="lDuo">Je commence en</span><div class="choix" id="duo" role="group" aria-labelledby="lDuo"></div></div>
+    <button id="creer">Créer une partie</button>
+    <form id="rejoindre"><label for="code">ou rejoindre avec un code</label><input id="code" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false"><button>Rejoindre</button></form>
+  </div>
+  <div class="ligne"><span id="lMap">Map</span><div class="choix" id="maps" role="group" aria-labelledby="lMap"></div></div>
+  <div class="ligne"><span id="lImg">Graphismes</span><div class="choix" id="images" role="group" aria-labelledby="lImg"></div></div>
+  <div class="solo">
+    <h3>Entraînement contre l'IA</h3>
+    <div class="ligne"><span id="lNiv">Difficulté</span><div class="choix" id="niveaux" role="group" aria-labelledby="lNiv"></div></div>
+    <div class="ligne"><span>M'entraîner en</span><div class="choix"><button data-role="spy">Espion</button><button data-role="sniper">Sniper</button></div></div>
+  </div>
+  <p id="info" role="status"></p>
+</section>
+
+<section id="attente" hidden><p>Code de la partie</p><p id="codeGrand"></p><p id="attenteTxt"></p><button id="copier" hidden>Copier le lien d'invitation</button><button id="annuler">Annuler</button></section>
+
+<section id="hud" hidden>
+  <div id="temps">2:00</div>
+  <div id="montre"></div>
+  <div id="gauche"></div>
+  <div id="annonce" role="status"></div>
+  <div id="invite"></div>
+  <div id="touches"></div>
+  <div id="point"></div>
+  <div id="lunette" hidden><i></i><i></i></div>
+  <div id="danger"></div>
+</section>
+
+<section id="pause" hidden><h2>Pause</h2><button id="reprendre">Reprendre</button><button class="menuBtn">Quitter vers le menu</button></section>
+<section id="fin" hidden><h2 id="finTitre"></h2><p id="finTxt"></p><div><button id="rejouer">Rejouer</button><button class="menuBtn">Menu</button></div></section>
+<script>
+// Toute panne pendant le chargement s'affiche, au lieu de laisser la page figée.
+(() => {
+  const dire = t => { const e = document.getElementById('etape'); if (e) { e.textContent = t; e.className = 'panne'; } };
+  addEventListener('error', e => {
+    if (e.target?.tagName === 'SCRIPT') return dire('Un fichier du jeu ne répond pas. ' + ('enligne' in document.documentElement.dataset ? 'Vérifie ta connexion' : 'Garde la fenêtre noire de Jouer.bat ouverte') + ', puis recharge la page (F5).');
+    const m = e.message || '';
+    dire(/webgl/i.test(m) ? "La carte graphique n'est pas accessible. Dans les paramètres du navigateur, active « accélération graphique », puis relance-le." : 'Erreur au chargement : ' + m);
+  }, true);
+  addEventListener('unhandledrejection', e => dire('Erreur au chargement : ' + (e.reason?.message || e.reason)));
+})();
+</script>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
