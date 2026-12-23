@@ -11,7 +11,8 @@ import { Ligne } from './enligne.js';
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const NIVEAUX = { facile: 'Facile', normal: 'Normal', difficile: 'Difficile' };
-const N = NB_BOTS + 1, EN_LIGNE = 'enligne' in document.documentElement.dataset;
+const N = NB_BOTS + 1, EN_LIGNE = !new URLSearchParams(location.search).has('local'); // ?local : sans internet, par server.js
+const SITE = location.hostname.endsWith('github.io') ? location.origin + location.pathname : 'https://nathancas9999.github.io/SPYXBOT/';
 const texte = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`); // l'autre joueur n'écrit jamais de HTML ici
 const prefs = { map: MAPS[0].id, niveau: 'normal', duo: 'spy', total: 2, image: QUALITES[localStorage.spyxImage] ? localStorage.spyxImage : 'eleve' };
 
@@ -45,6 +46,7 @@ class Reseau {
     this.reseau = true; this.delai = .11; this.envoi = 0;
     const recu = m => {
       if (this.ferme) return;
+      if (m.k === 'relais') this.delai = .26;
       if (m.k === 'room') attendre({ code: m.code });
       if (m.k === 'salon') attendre(m);
       if (m.k === 'start') { this.role = m.role; this.total = m.total; lancer(this, m.map); }
@@ -64,7 +66,7 @@ class Reseau {
   bouger(i) { const s = `${i.mx.toFixed(2)},${i.mz.toFixed(2)}`; if (s !== this.dernier) { this.dernier = s; this.dire({ k: 'in', ...i }); } }
   agir(kind) { this.dire({ k: 'act', kind }); }
   viser(a) { const t = performance.now(); if (t - this.envoi > 45) { this.envoi = t; this.dire({ k: 'aim', ...a }); } }
-  tirer(claim, a) { this.dire({ k: 'aim', ...a }); this.dire({ k: 'shoot', claim }); }
+  tirer(claim, a) { this.dire({ k: 'aim', ...a }); this.dire({ k: 'shoot', claim, ...a }); }
   fermer() { this.ferme = true; (this.ligne ? this.ligne.fermer() : this.ws.close()); }
 }
 
@@ -169,7 +171,7 @@ function attendre(info) {
   $('attenteTxt').textContent = `Tu commences en ${role === 'spy' ? 'espion' : 'sniper'}. Il manque ${manque} joueur${manque > 1 ? 's' : ''} sur ${total}. ` + (!hote ? 'La partie démarre dès que tout le monde est là.' : EN_LIGNE
     ? 'Envoie le lien, ou donne ce code. Garde cette page ouverte.' : 'Les autres ouvrent l\'adresse « Même réseau » affichée dans la fenêtre du serveur, puis entrent ce code.');
   $('copier').hidden = !EN_LIGNE || !hote; $('copier').textContent = 'Copier le lien d\'invitation';
-  $('copier').onclick = async () => { const l = `${location.origin}${location.pathname}?code=${code}`; try { await navigator.clipboard.writeText(l); $('copier').textContent = 'Lien copié'; } catch { $('attenteTxt').textContent = l; } };
+  $('copier').onclick = async () => { const l = `${SITE}?code=${code}`; try { await navigator.clipboard.writeText(l); $('copier').textContent = 'Lien copié'; } catch { $('attenteTxt').textContent = l; } };
 }
 function solo(role) {
   reveiller();

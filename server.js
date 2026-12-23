@@ -69,5 +69,5 @@ server.listen(PORT, () => {
   console.log('Garde cette fenêtre ouverte pendant que tu joues.');
   ouvrir();
   console.log(`SPYXBOT : http://localhost:${PORT}`);
-  for (const l of Object.values(os.networkInterfaces()).flat()) if (l.family === 'IPv4' && !l.internal) console.log(`Même réseau : http://${l.address}:${PORT}`);
+  for (const l of Object.values(os.networkInterfaces()).flat()) if (l.family === 'IPv4' && !l.internal) console.log(`Sans internet, même réseau : http://${l.address}:${PORT}/?local`);
 });

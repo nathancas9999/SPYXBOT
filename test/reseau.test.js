@@ -42,3 +42,24 @@ test('salle à trois : salon, rôles, événements privés, rotation du sniper',
   const vus = new Set(); for (let i = 0; i < 3; i++) { salle.sim.finish('spy', 'extracted'); salle.recevoir(a, { k: 'again' }); vus.add([a, b, c].findIndex(j => j.role === 'sniper')); assert.equal(salle.joueurs.filter(j => j.role === 'sniper').length, 1); }
   assert.equal(vus.size, 3); assert.equal(salle.quitter(c), true); assert.equal(a.log.at(-1).k, 'left');
 });
+
+test('relais de secours : ordre et livraison malgré 40 % de pertes et des doublons', async () => {
+  const { Canal } = await import('../public/js/relais.js'), recus = { a: [], b: [] }, tics = [];
+  const minuteur = (f, ms) => { if (ms === 100) tics.push(f); return () => {}; };
+  const a = new Canal('x', 'a', 'b', m => recus.a.push(m), minuteur, []), b = new Canal('x', 'b', 'a', m => recus.b.push(m), minuteur, []);
+  let g = 7; const alea = () => (g = g * 16807 % 2147483647) / 2147483647, fil = vers => ({ charge: 0, dire: (_, m) => { for (let i = 0; i < 2; i++) if (alea() > .4) vers().trame(JSON.parse(JSON.stringify(m))); }, fermer() {}, battre() {} });
+  a.relais = [fil(() => b)]; b.relais = [fil(() => a)];
+  for (let i = 0; i < 60; i++) { a.dire({ k: 'ev', i }); a.dire({ k: 'snap', i }); b.dire({ k: 'act', i }); for (const f of tics) f(); }
+  for (let i = 0; i < 120; i++) { a.presse = b.presse = true; for (const f of tics) f(); }
+  assert.deepEqual(recus.b.filter(m => m.k === 'ev').map(m => m.i), Array.from({ length: 60 }, (_, i) => i));
+  assert.deepEqual(recus.a.map(m => m.i), Array.from({ length: 60 }, (_, i) => i));
+  const snaps = recus.b.filter(m => m.k === 'snap').map(m => m.i); assert.equal(snaps.at(-1), 59); assert.ok(snaps.every((v, i) => !i || v > snaps[i - 1]));
+  a.fermer(); b.fermer();
+});
+
+test('le tir porte sa propre visée, même si une visée plus récente arrive avant', async () => {
+  const { Salle } = await import('../shared/salle.js'), j = () => ({ dire() {} }), a = j(), b = j(), salle = new Salle('bureau', 2, () => () => {});
+  salle.entrer(a, 'spy'); salle.entrer(b); salle.sim.shoot = () => { salle.vise = { ...salle.sim.aim }; };
+  salle.recevoir(b, { k: 'aim', a: 2, h: 9, yaw: 0, pitch: 0 }); salle.recevoir(b, { k: 'shoot', claim: 3, a: 1, h: 7, yaw: .5, pitch: -.2 });
+  assert.deepEqual(salle.vise, { a: 1, h: 7, yaw: .5, pitch: -.2 });
+});

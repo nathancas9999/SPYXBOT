@@ -15,6 +15,8 @@ export class Salle {
     this.joueurs.push(j);
     if (this.pleine) this.lancer(); else this.annoncer();
   }
+  /** Redit sa situation à un joueur qui a changé de liaison. */
+  rappeler(j) { if (this.sim) j.dire({ k: 'start', role: j.role, map: this.map, total: this.total }); else this.annoncer(); }
   annoncer() { for (const j of this.joueurs) j.dire({ k: 'salon', n: this.joueurs.length, total: this.total, role: j.role }); }
   lancer() {
     this.stop?.();
@@ -39,7 +41,7 @@ export class Salle {
     if (!sim || !m || typeof m !== 'object') return;
     if (m.k === 'again') { if (sim.over) { this.tourner(); this.lancer(); } }
     else if (j.role === 'spy') { if (m.k === 'in') sim.setInput(m, j.n); if (m.k === 'act') sim.spyAction(m.kind, j.n); }
-    else { if (m.k === 'aim') sim.setAim(m); if (m.k === 'shoot') sim.shoot(m.claim); }
+    else { if (m.k === 'aim') sim.setAim(m); if (m.k === 'shoot') { sim.setAim(m); sim.shoot(m.claim, j.retard); } }
   }
   /** Le rôle de sniper passe au joueur suivant. */
   tourner() { const i = this.joueurs.findIndex(j => j.role === 'sniper'); this.joueurs.forEach((j, k) => { j.role = k === (i + 1) % this.joueurs.length ? 'sniper' : 'spy'; }); }

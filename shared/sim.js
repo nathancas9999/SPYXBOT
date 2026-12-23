@@ -420,11 +420,11 @@ export class Sim {
     if (v.every(Number.isFinite)) this.aim = { a: wrap(v[0]), h: clamp(v[1], RAIL.hMin, RAIL.hMax), yaw: wrap(v[2]), pitch: clamp(v[3], -1.5, 1.5) };
   }
   /** claim : personnage touché d'après le tireur, vérifié ici avec une tolérance pour la latence. */
-  shoot(claim) {
+  shoot(claim, retard = 0) {
     if (this.over || this.reload > 0) return;
     this.reload = RELOAD;
     const c = this.chars[claim], o = this.oeil(), d = dirOf(this.aim.yaw, this.aim.pitch);
-    const hit = c && c.mode !== 'dead' && rayMiss(o, d, c.x, c.z) < .75 && this.visible(c, o) ? c : null;
+    const hit = c && c.mode !== 'dead' && rayMiss(o, d, c.x, c.z) < .75 + retard * 1.4 && this.visible(c, o) ? c : null;
     this.emit('shot', 'all', { hit: hit ? hit.id : -1 });
     if (!hit) return;
     hit.mode = 'dead'; hit.moving = false; hit.watchT = 0;
