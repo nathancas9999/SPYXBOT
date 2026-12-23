@@ -64,3 +64,20 @@ test('E ne déplace pas l\'espion et le fait pivoter par le plus court chemin', 
   for (let i = 0; i < 60; i++) { sim.step(); total += Math.abs(Math.atan2(Math.sin(c.yaw - y), Math.cos(c.yaw - y))); y = c.yaw; }
   assert.deepEqual([c.x, c.z, c.mode], [x, z, 'act']); assert.ok(total < 1.05);
 });
+
+test('à trois : missions distinctes, il faut abattre les deux espions, le survivant peut gagner', () => {
+  for (const suite of ['tuer', 'finir', 'bot']) {
+    const sim = new Sim({ map: 'bureau', seed: 8, espions: 2 }), [A, B] = sim.equipe, tirer = id => { sim.reload = 0; cadrer(sim, sim.chars[id]); sim.shoot(id); };
+    assert.notEqual(A.id, B.id); assert.equal(new Set([...A.missions, ...B.missions].map(m => m.kind)).size, 8);
+    sim.setInput({ mx: 1, mz: 0 }, 1); const [ax, az, bx, bz] = [sim.chars[A.id].x, sim.chars[A.id].z, sim.chars[B.id].x, sim.chars[B.id].z];
+    for (let i = 0; i < 40; i++) sim.step();
+    sim.setInput({ mx: 0, mz: 0 }, 1);
+    assert.deepEqual([sim.chars[A.id].x, sim.chars[A.id].z], [ax, az]); assert.ok(Math.hypot(sim.chars[B.id].x - bx, sim.chars[B.id].z - bz) > .05);
+    assert.equal(sim.snapshot('spy', 1).spy.you, B.id); assert.equal(sim.snapshot('sniper').sniper.missions.length, 8);
+    tirer(A.id); assert.equal(sim.over, null); sim.step(); assert.equal(sim.snapshot('sniper').sniper.missions.length, 4);
+    sim.spyAction('watch', 0); assert.equal(sim.chars[A.id].watchT, 0);
+    if (suite === 'tuer') { tirer(B.id); assert.equal(sim.over.winner, 'sniper'); }
+    if (suite === 'bot') { tirer(sim.chars.find(c => !sim.estEspion(c.id)).id); assert.equal(sim.over.reason, 'bot_shot'); }
+    if (suite === 'finir') { for (const m of B.missions) m.done = true; for (let i = 0; i < 320; i++) sim.step(); assert.equal(sim.over.reason, 'extracted'); }
+  }
+});

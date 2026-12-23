@@ -2,7 +2,7 @@
 import { MAPS, layoutMap, railPos, RAIL } from './maps.js';
 
 export const STEP = 1 / 30;
-export const ROUND_TIME = 120, EXTRACT_TIME = 10, NB_BOTS = 15, NB_MISSIONS = 5;
+export const ROUND_TIME = 120, EXTRACT_TIME = 10, NB_BOTS = 15, NB_MISSIONS = 5, MISSIONS_EQUIPE = 4;
 export const MONTRE = { gain: 12, duree: 2.2, attente: 10 };
 export const ST = { idle: 0, walk: 1, act: 2, watch: 3, dead: 4, geste: 5 };
 export const GESTES = ['micro', 'photo', 'parle'];
@@ -151,15 +151,16 @@ export class Nav {
 }
 
 export class Sim {
-  constructor({ map = 'musee', bots = NB_BOTS, spyAI = false, sniperAI = false, level = 'normal', seed = Math.random() * 2 ** 32, endless = false, kinds = null } = {}) {
+  constructor({ map = 'musee', bots = NB_BOTS, spyAI = false, sniperAI = false, level = 'normal', seed = Math.random() * 2 ** 32, endless = false, kinds = null, espions = 1 } = {}) {
     this.map = MAPS.find(m => m.id === map) || MAPS[0];
     this.layout = layoutMap(this.map);
     this.nav = new Nav(this.layout);
     this.rng = rngFrom(seed);
     this.level = LEVELS[level] || LEVELS.normal;
-    Object.assign(this, { spyAI, sniperAI, endless, t: 0, left: ROUND_TIME, over: null, overT: 0, events: [], reports: [], reload: 0, extract: 0, montreA: 0, aim: { a: 0, h: RAIL.h0, yaw: Math.PI, pitch: -.3 }, input: { mx: 0, mz: 0 } });
+    Object.assign(this, { spyAI, sniperAI, endless, t: 0, left: ROUND_TIME, over: null, overT: 0, events: [], reports: [], reload: 0, extract: 0, montreA: 0, aim: { a: 0, h: RAIL.h0, yaw: Math.PI, pitch: -.3 } });
     const n = bots + 1;
-    this.spy = Math.floor(this.rng() * n);
+    // Un ou deux espions, chacun avec ses missions. Le nombre d'invités ne change pas.
+    this.equipe = this.shuffle(Array.from({ length: n }, (_, i) => i)).slice(0, espions).map((id, k) => ({ n: k, id, mort: false, missions: [], input: { mx: 0, mz: 0 } }));
     this.chars = [];
     for (let id = 0; id < n; id++) {
       const [x, z] = this.freeSpot();
@@ -168,10 +169,14 @@ export class Sim {
         watchT: 0, moving: false, push: 0, stuck: 0, recents: [], glitchT: 0, glitchYaw: 0, sus: 0, obs: { yaw: 0, turn: 0, flips: 0, was: false, still: 0 },
       });
     }
-    const pool = kinds ? [...kinds] : this.shuffle(Object.keys(KINDS)).slice(0, NB_MISSIONS);
-    this.missions = endless ? [] : pool.map(k => this.makeMission(k));
+    const pool = kinds ? [...kinds] : this.shuffle(Object.keys(KINDS)), nb = espions > 1 ? MISSIONS_EQUIPE : NB_MISSIONS;
+    if (!endless) for (const S of this.equipe) S.missions = pool.splice(0, nb).map(k => this.makeMission(k));
     if (sniperAI) this.hunter = { target: 0, hold: 0, lock: 0, viewT: 9, but: 0, x: 0, y: 1.2, z: 0 };
   }
+
+  get spy() { return this.equipe[0].id; }
+  get missions() { return this.equipe[0].missions; }
+  estEspion(id) { return this.equipe.some(S => S.id === id); }
 
   rand(a, b) { return a + (b - a) * this.rng(); }
   pick(l) { return l[Math.floor(this.rng() * l.length)]; }
@@ -193,7 +198,7 @@ export class Sim {
   makeMission(kind) {
     const m = { kind, p: 0, done: false }, P = this.layout.props, agir = P.filter(p => p.def.label), pris = this.missionsProps ||= new Set();
     const objet = l => { const q = l.filter(p => !pris.has(p.index)), p = this.pick(q.length ? q : l); pris.add(p.index); return p; };
-    const invite = () => this.pick(this.chars.filter(c => c.id !== this.spy && c.id !== this.cibleId)).id;
+    const invite = () => this.pick(this.chars.filter(c => !this.estEspion(c.id) && c.id !== this.cibleId)).id;
     if (kind === 'longue') { const p = objet(agir); m.prop = p.index; m.txt = `Fixe ${p.def.nom} pendant 14 s`; }
     if (kind === 'orbite') { const p = objet(P.filter(q => q.def.tour)); m.prop = p.index; m.vus = 0; m.txt = `Fais le tour complet : ${p.def.nom}`; }
     if (kind === 'tour') { m.vus = 0; m.txt = 'Passe dans toutes les pièces'; }
@@ -207,8 +212,15 @@ export class Sim {
   }
 
   trackMissions(dt) {
-    const c = this.chars[this.spy];
-    for (const m of this.missions) {
+    const vifs = this.equipe.filter(S => !S.mort);
+    for (const S of vifs) this.suivreMissions(S, dt);
+    if (!this.extract && vifs.every(S => S.missions.every(m => m.done))) { this.extract = this.t + EXTRACT_TIME; this.emit('extract'); }
+    while (this.reports.length && this.t >= this.reports[0].t) { const { m } = this.reports.shift(); m.connu = true; this.emit('report', 'sniper', { hint: KINDS[m.kind].hint }); }
+    if (this.extract && this.t >= this.extract) this.finish('spy', 'extracted');
+  }
+  suivreMissions(S, dt) {
+    const c = this.chars[S.id];
+    for (const m of S.missions) {
       if (m.done) continue;
       const surPlace = c.mode === 'act' && c.watchT <= 0, prop = c.slot && surPlace ? c.slot.prop : -1;
       if (m.kind === 'longue') m.p = prop === m.prop ? m.p + dt / 14 : 0;
@@ -220,16 +232,13 @@ export class Sim {
         if (Math.max(Math.abs(dx) - p.hw, Math.abs(dz) - p.hd) < 1.6) m.vus |= 1 << (Math.floor((Math.atan2(dx, dz) + Math.PI) / (2 * Math.PI) * 8) & 7);
         m.p = this.bits(m.vus) / 8;
       }
-      if (m.kind === 'allerretour') { if (prop === m.etapes[m.i] && c.actT > 1.5) { m.i++; this.emit('etape', 'spy'); } m.p = m.i / 3; }
+      if (m.kind === 'allerretour') { if (prop === m.etapes[m.i] && c.actT > 1.5) { m.i++; this.emit('etape', 'spy', { n: S.n }); } m.p = m.i / 3; }
       if (KINDS[m.kind].dur) m.p = c.mode === 'geste' && c.geste === m ? c.gesteT / KINDS[m.kind].dur : 0;
       if (m.p < .9999) continue;
       m.done = true; m.p = 1;
-      this.emit('mission', 'spy');
-      this.reports.push({ t: this.t + this.rand(2, 4), m });
-      if (this.missions.every(q => q.done)) { this.extract = this.t + EXTRACT_TIME; this.emit('extract'); }
+      this.emit('mission', 'spy', { n: S.n });
+      this.reports.push({ t: this.t + this.rand(2, 4), m }); this.reports.sort((a, b) => a.t - b.t);
     }
-    while (this.reports.length && this.t >= this.reports[0].t) { const { m } = this.reports.shift(); m.connu = true; this.emit('report', 'sniper', { hint: KINDS[m.kind].hint }); }
-    if (this.extract && this.t >= this.extract) this.finish('spy', 'extracted');
   }
   bits(v) { let n = 0; while (v) { n += v & 1; v >>= 1; } return n; }
 
@@ -353,8 +362,7 @@ export class Sim {
 
   // ---------- Espion ----------
   occupe(s, c) { const o = this.chars[s.by]; return !!o && o !== c && (o.mode === 'act' || o.mode === 'settle' || o.mode === 'geste'); }
-  nearSlot(prop = -1) {
-    const c = this.chars[this.spy];
+  nearSlot(prop = -1, c = this.chars[this.spy]) {
     let best = null, bd = PORTEE;
     for (const s of this.layout.slots) {
       if (prop >= 0 && s.prop !== prop) continue;
@@ -364,12 +372,12 @@ export class Sim {
     return best;
   }
   /** Mission à geste réalisable ici, s'il y en a une. */
-  special() {
-    const c = this.chars[this.spy];
-    for (const m of this.missions) {
+  special(S = this.equipe[0]) {
+    const c = this.chars[S.id];
+    for (const m of S.missions) {
       if (m.done || !KINDS[m.kind].dur) continue;
       if (m.kind === 'contact') { const o = this.chars[m.cible]; if (Math.hypot(o.x - c.x, o.z - c.z) < 1.5 && this.nav.clearLine(c.x, c.z, o.x, o.z)) return m; }
-      else if (c.slot?.prop === m.prop || this.nearSlot(m.prop)) return m;
+      else if (c.slot?.prop === m.prop || this.nearSlot(m.prop, c)) return m;
     }
     return null;
   }
@@ -384,20 +392,20 @@ export class Sim {
     c.watchT = MONTRE.duree; this.montreA = this.t + MONTRE.duree + MONTRE.attente;
     this.montreFin = this.t + MONTRE.duree - .2;
   }
-  setInput(i) {
+  setInput(i, n = 0) {
     const mx = +i.mx || 0, mz = +i.mz || 0, l = Math.hypot(mx, mz);
-    this.input = l > .1 && Number.isFinite(l) ? { mx: mx / l, mz: mz / l } : { mx: 0, mz: 0 };
+    this.equipe[n].input = l > .1 && Number.isFinite(l) ? { mx: mx / l, mz: mz / l } : { mx: 0, mz: 0 };
   }
-  spyAction(kind) {
-    const c = this.chars[this.spy];
-    if (this.over || this.spyAI || c.watchT > 0) return;
+  spyAction(kind, n = 0) {
+    const S = this.equipe[n], c = this.chars[S.id];
+    if (this.over || S.mort || this.spyAI || c.watchT > 0) return;
     if (kind === 'watch') this.regarderMontre(c);
-    if (kind === 'act' && c.mode === 'idle') { const s = this.nearSlot(); if (s) { this.take(c, s); c.mode = 'settle'; } }
-    if (kind === 'special' && c.mode !== 'geste') { const m = this.special(); if (m) { if (m.kind !== 'contact' && c.slot?.prop !== m.prop) this.take(c, this.nearSlot(m.prop)); this.lancerGeste(c, m); } }
+    if (kind === 'act' && c.mode === 'idle') { const s = this.nearSlot(-1, c); if (s) { this.take(c, s); c.mode = 'settle'; } }
+    if (kind === 'special' && c.mode !== 'geste') { const m = this.special(S); if (m) { if (m.kind !== 'contact' && c.slot?.prop !== m.prop) this.take(c, this.nearSlot(m.prop, c)); this.lancerGeste(c, m); } }
   }
-  driveHuman(c, dt) {
+  driveHuman(c, input, dt) {
     if (c.watchT > 0) { c.watchT -= dt; return; }
-    const { mx, mz } = this.input;
+    const { mx, mz } = input;
     if (mx || mz) { if (c.mode !== 'idle') { this.release(c); c.mode = 'idle'; } this.locomote(c, mx, mz, dt); }
     else if (c.mode === 'settle') this.settle(c, dt);
     else if (c.mode === 'act') c.actT += dt;
@@ -416,15 +424,18 @@ export class Sim {
     if (this.over || this.reload > 0) return;
     this.reload = RELOAD;
     const c = this.chars[claim], o = this.oeil(), d = dirOf(this.aim.yaw, this.aim.pitch);
-    const hit = c && rayMiss(o, d, c.x, c.z) < .75 && this.visible(c, o) ? c : null;
+    const hit = c && c.mode !== 'dead' && rayMiss(o, d, c.x, c.z) < .75 && this.visible(c, o) ? c : null;
     this.emit('shot', 'all', { hit: hit ? hit.id : -1 });
     if (!hit) return;
     hit.mode = 'dead'; hit.moving = false; hit.watchT = 0;
-    if (hit.id === this.spy) this.finish('sniper', 'spy_shot', hit.id); else this.finish('spy', 'bot_shot', hit.id);
+    const S = this.equipe.find(q => q.id === hit.id);
+    if (!S) return this.finish('spy', 'bot_shot', hit.id);
+    S.mort = true; this.release(hit); this.reports = this.reports.filter(q => !S.missions.includes(q.m));
+    if (this.equipe.every(q => q.mort)) this.finish('sniper', 'spy_shot', hit.id); else this.emit('abattu', 'all', { id: hit.id });
   }
   finish(winner, reason, shot = -1) {
     if (this.over) return;
-    this.over = { winner, reason, shot, spy: this.spy };
+    this.over = { winner, reason, shot, spy: this.spy, spies: this.equipe.map(S => S.id) };
     this.emit('over');
   }
 
@@ -466,7 +477,9 @@ export class Sim {
     this.reload = Math.max(0, this.reload - dt);
     for (const c of this.chars) {
       c.moving = false;
-      if (c.id === this.spy && !this.spyAI) this.driveHuman(c, dt); else this.driveBot(c, dt);
+      if (c.mode === 'dead') continue;
+      const S = this.spyAI ? null : this.equipe.find(q => q.id === c.id);
+      if (S) this.driveHuman(c, S.input, dt); else this.driveBot(c, dt);
       if (!c.moving) c.push = 0;
     }
     this.separate();
@@ -495,20 +508,24 @@ export class Sim {
   }
 
   /** Ce que voit un rôle. Le sniper ne reçoit jamais l'identité ni les cibles de l'espion avant la fin. */
-  snapshot(role) {
+  snapshot(role, n = 0) {
     const r = v => Math.round(v * 1000) / 1000;
     const s = {
       t: r(this.t), left: r(this.left), extract: this.extract ? r(Math.max(0, this.extract - this.t)) : 0, over: this.over,
       chars: this.chars.map(c => { const st = this.stateOf(c); return [r(c.x), r(c.z), r(c.yaw), st, st === ST.act ? c.slot.prop : st === ST.geste ? KINDS[c.geste.kind].geste : -1]; }),
     };
     if (role === 'spy') {
-      const c = this.chars[this.spy], near = c.mode === 'idle' && !this.over ? this.nearSlot() : null, sp = this.over || c.mode === 'geste' ? null : this.special();
+      const S = this.equipe[n], A = this.equipe.find(q => q !== S), c = this.chars[S.id], fini = this.over || S.mort, near = c.mode === 'idle' && !fini ? this.nearSlot(-1, c) : null, sp = fini || c.mode === 'geste' ? null : this.special(S);
       s.spy = {
-        you: this.spy, mode: c.mode, near: near ? near.prop : -1, special: sp ? sp.kind : null, montre: r(Math.max(0, this.montreA - this.t)),
-        missions: this.missions.map(m => ({ kind: m.kind, txt: m.txt, cible: m.cible, p: r(Math.min(1, m.p)), done: m.done, rep: this.reperes(m) })),
+        you: S.id, mort: S.mort, ally: A ? { id: A.id, mort: A.mort, fait: A.missions.filter(m => m.done).length, total: A.missions.length } : null, mode: c.mode, near: near ? near.prop : -1, special: sp ? sp.kind : null, montre: r(Math.max(0, this.montreA - this.t)),
+        missions: S.missions.map(m => ({ kind: m.kind, txt: m.txt, cible: m.cible, p: r(Math.min(1, m.p)), done: m.done, rep: this.reperes(m) })),
       };
       s.aim = { a: r(this.aim.a), h: r(this.aim.h), yaw: r(this.aim.yaw), pitch: r(this.aim.pitch) };
-    } else if (role === 'sniper') s.sniper = { missions: this.missions.map(m => [KINDS[m.kind].hint, !!m.connu]), reload: r(this.reload) };
+    } else if (role === 'sniper') {
+      // Missions des espions encore debout, mélangées : rien ne dit à qui elles sont
+      const l = this.equipe.filter(S => !S.mort).flatMap(S => S.missions), ordre = Object.keys(KINDS);
+      s.sniper = { missions: l.sort((a, b) => ordre.indexOf(a.kind) - ordre.indexOf(b.kind)).map(m => [KINDS[m.kind].hint, !!m.connu]), reload: r(this.reload), espions: this.equipe.length, vifs: this.equipe.filter(S => !S.mort).length };
+    }
     return s;
   }
 }

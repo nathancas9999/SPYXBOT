@@ -13,7 +13,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const NIVEAUX = { facile: 'Facile', normal: 'Normal', difficile: 'Difficile' };
 const N = NB_BOTS + 1, EN_LIGNE = 'enligne' in document.documentElement.dataset;
 const texte = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`); // l'autre joueur n'écrit jamais de HTML ici
-const prefs = { map: MAPS[0].id, niveau: 'normal', duo: 'spy', image: QUALITES[localStorage.spyxImage] ? localStorage.spyxImage : 'eleve' };
+const prefs = { map: MAPS[0].id, niveau: 'normal', duo: 'spy', total: 2, image: QUALITES[localStorage.spyxImage] ? localStorage.spyxImage : 'eleve' };
 
 const R = new Rendu($('vue')), { scene, cam: camera } = R;
 R.regler(prefs.image);
@@ -45,12 +45,13 @@ class Reseau {
     this.reseau = true; this.delai = .11; this.envoi = 0;
     const recu = m => {
       if (this.ferme) return;
-      if (m.k === 'room') attendre(m.code);
-      if (m.k === 'start') { this.role = m.role; lancer(this, m.map); }
+      if (m.k === 'room') attendre({ code: m.code });
+      if (m.k === 'salon') attendre(m);
+      if (m.k === 'start') { this.role = m.role; this.total = m.total; lancer(this, m.map); }
       if (m.k === 'snap') this.recu?.(m.s);
       if (m.k === 'ev') this.evenement?.(m.e);
       if (m.k === 'err') { this.fermer(); menu(m.m); }
-      if (m.k === 'left') { this.fermer(); menu("L'autre joueur a quitté la partie."); }
+      if (m.k === 'left') { this.fermer(); menu(this.total === 3 ? 'Un joueur a quitté la partie.' : "L'autre joueur a quitté la partie."); }
     };
     if (EN_LIGNE) { this.ligne = new Ligne(premier, recu); return; }
     const ws = this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
@@ -89,7 +90,7 @@ function etiquette(txt, fond, encre) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   return new THREE.SpriteMaterial({ map: t, depthTest: false, fog: false, color: new THREE.Color(1.5, 1.5, 1.5) });
 }
-const MARQUES = [null, etiquette('SUSPECT', '#f0b952', '#11191b'), etiquette('BOT', '#4a5a5c', '#dfe6e2'), etiquette('ESPION', '#ff4b3a', '#fff')];
+const MARQUES = [null, etiquette('SUSPECT', '#f0b952', '#11191b'), etiquette('BOT', '#4a5a5c', '#dfe6e2'), etiquette('ESPION', '#ff4b3a', '#fff'), etiquette('ALLIÉ', '#8fe0a0', '#11191b')];
 const marques = Array.from({ length: N }, () => { const s = new THREE.Sprite(MARQUES[1]); s.layers.set(1); s.visible = false; s.renderOrder = 9; scene.add(s); return s; });
 
 // Repères numérotés de l'espion et laser du sniper
@@ -127,7 +128,7 @@ function lancer(source, map, demo = false) {
     ? [['ZQSD', 'marcher'], ['E', 'observer, comme un bot'], ['R', 'geste de mission'], ['F', `montre (+${MONTRE.gain} s)`]]
     : [['Q D', 'tourner autour'], ['Z S', 'monter, descendre'], ['Clic droit', 'lunette'], ['Clic gauche', 'tirer'], ['E', 'marquer'], ['Molette', 'zoom']])
     .map(([k, t]) => `<span><kbd>${k}</kbd> ${t}</span>`).join('');
-  annoncer(jeu.role === 'spy' ? 'Tu es l\'humain. Agis comme un bot.' : 'Un seul est humain. Si tu abats un bot, tu perds.', 4);
+  annoncer(source.total === 3 ? (jeu.role === 'spy' ? 'Vous êtes deux espions. Agissez comme des bots.' : 'Deux humains à trouver. Si tu abats un bot, tu perds.') : jeu.role === 'spy' ? 'Tu es l\'humain. Agis comme un bot.' : 'Un seul est humain. Si tu abats un bot, tu perds.', 4);
   verrouiller();
 }
 
@@ -142,6 +143,7 @@ function evenement(e) {
   if (jeu.demo) return;
   if (e.type === 'montre' && jeu.role === 'spy') { son('mission'); annoncer(`+${e.gain} secondes`, 1.5); }
   if (e.type === 'montre' && jeu.role === 'sniper') { son('report'); annoncer(`Quelqu'un vient de regarder sa montre : +${e.gain} s`, 3, true); }
+  if (e.type === 'abattu') { son('extract'); annoncer(jeu.role === 'sniper' ? 'Un espion de moins. Il en reste un.' : e.id === jeu.vu?.spy.you ? 'Tu es abattu. Ton allié continue.' : 'Ton allié est abattu. Finis tes missions !', 4, true); if (jeu.role === 'sniper') jeu.marque[e.id] = 3; }
   if (e.type === 'etape') { son('clic'); annoncer('Étape validée', 1.5); }
   if (e.type === 'shot') { son('shot'); if (e.hit < 0) annoncer(jeu.role === 'spy' ? 'Le sniper a manqué son tir' : 'Raté. Rechargement…', 2.5); }
   if (e.type === 'mission') { son('mission'); annoncer('Mission accomplie. Ne pars pas trop vite.', 2.5); }
@@ -158,11 +160,15 @@ function menu(info = '') {
   lancer(s, prefs.map, true);
   $('menu').hidden = false; $('info').textContent = info;
 }
-function attendre(code) {
-  $('menu').hidden = true; $('attente').hidden = false; $('codeGrand').textContent = code;
-  $('attenteTxt').textContent = `Tu commences en ${prefs.duo === 'spy' ? 'espion' : 'sniper'}. ` + (EN_LIGNE
-    ? 'Envoie le lien à ton ami, ou donne-lui ce code. Garde cette page ouverte.' : 'L\'autre joueur ouvre l\'adresse « Même réseau » affichée dans la fenêtre du serveur, puis entre ce code.');
-  $('copier').hidden = !EN_LIGNE; $('copier').textContent = 'Copier le lien d\'invitation';
+let salon = {};
+function attendre(info) {
+  if (!info.code && !salon.code && info.n === 1) return; // créateur : on attend d'avoir le code
+  salon = info.code ? { ...info, n: 1, total: prefs.total, role: prefs.duo, hote: true } : { ...salon, ...info };
+  const { code, n, total, role, hote } = salon, manque = total - n;
+  $('menu').hidden = true; $('attente').hidden = false; $('codeGrand').textContent = hote ? code : `${n} / ${total}`; $('attenteNom').textContent = hote ? 'Code de la partie' : 'Joueurs dans la partie';
+  $('attenteTxt').textContent = `Tu commences en ${role === 'spy' ? 'espion' : 'sniper'}. Il manque ${manque} joueur${manque > 1 ? 's' : ''} sur ${total}. ` + (!hote ? 'La partie démarre dès que tout le monde est là.' : EN_LIGNE
+    ? 'Envoie le lien, ou donne ce code. Garde cette page ouverte.' : 'Les autres ouvrent l\'adresse « Même réseau » affichée dans la fenêtre du serveur, puis entrent ce code.');
+  $('copier').hidden = !EN_LIGNE || !hote; $('copier').textContent = 'Copier le lien d\'invitation';
   $('copier').onclick = async () => { const l = `${location.origin}${location.pathname}?code=${code}`; try { await navigator.clipboard.writeText(l); $('copier').textContent = 'Lien copié'; } catch { $('attenteTxt').textContent = l; } };
 }
 function solo(role) {
@@ -171,18 +177,19 @@ function solo(role) {
   lancer(new Solo(role, { map: prefs.map, level: prefs.niveau, spyAI: role === 'sniper', sniperAI: role === 'spy' }), prefs.map);
 }
 function choix(id, liste, cle, change) {
-  const maj = () => { for (const b of $(id).children) b.setAttribute('aria-pressed', b.value === prefs[cle]); };
+  const maj = () => { for (const b of $(id).children) b.setAttribute('aria-pressed', b.value === String(prefs[cle])); };
   for (const [v, t] of liste) { const b = document.createElement('button'); b.value = v; b.textContent = t; b.onclick = () => { prefs[cle] = v; maj(); change?.(); }; $(id).append(b); }
   maj();
 }
 choix('maps', MAPS.map(m => [m.id, m.name]), 'map', () => menu());
 choix('niveaux', Object.entries(NIVEAUX), 'niveau');
+choix('total', [[2, '2'], [3, '3 : deux espions']], 'total');
 choix('duo', [['spy', 'Espion'], ['sniper', 'Sniper']], 'duo');
 choix('images', Object.entries(QUALITES).map(([k, q]) => [k, q.nom]), 'image', () => { localStorage.spyxImage = prefs.image; R.regler(prefs.image); decor.exterieur.poser(R); });
 for (const b of document.querySelectorAll('[data-role]')) b.onclick = () => solo(b.dataset.role);
 for (const b of document.querySelectorAll('.menuBtn')) b.onclick = () => menu();
-$('creer').onclick = () => { reveiller(); $('info').textContent = 'Création de la partie…'; attente?.fermer(); attente = new Reseau({ k: 'create', map: prefs.map, role: prefs.duo }); };
-$('rejoindre').onsubmit = e => { e.preventDefault(); const code = $('code').value.trim(); if (code.length !== 4) { $('info').textContent = 'Le code fait 4 lettres.'; return; } reveiller(); $('info').textContent = 'Connexion à la partie…'; attente?.fermer(); attente = new Reseau({ k: 'join', code }); };
+$('creer').onclick = () => { reveiller(); salon = {}; $('info').textContent = 'Création de la partie…'; attente?.fermer(); attente = new Reseau({ k: 'create', map: prefs.map, role: prefs.duo, total: prefs.total }); };
+$('rejoindre').onsubmit = e => { e.preventDefault(); const code = $('code').value.trim(); if (code.length !== 4) { $('info').textContent = 'Le code fait 4 lettres.'; return; } reveiller(); salon = {}; $('info').textContent = 'Connexion à la partie…'; attente?.fermer(); attente = new Reseau({ k: 'join', code }); };
 $('annuler').onclick = () => { attente?.fermer(); menu(); };
 $('reprendre').onclick = () => { enPause = false; $('pause').hidden = true; verrouiller(); };
 $('rejouer').onclick = () => { if (jeu.source.reseau) jeu.source.dire({ k: 'again' }); else solo(prefs.role); };
@@ -279,6 +286,7 @@ function interpoler(dt) {
   jeu.chars = z.chars.map((c, n) => { const p = a.chars[n]; return { x: p[0] + (c[0] - p[0]) * k, z: p[1] + (c[1] - p[1]) * k, yaw: p[2] + wrap(c[2] - p[2]) * k, st: c[3], prop: c[4] }; });
 }
 
+const suiteAlliee = A => !A ? '' : A.mort ? '<p>Ton allié est abattu.</p>' : `<p>Ton allié : ${+A.fait} mission${A.fait > 1 ? 's' : ''} sur ${+A.total}</p>`;
 function hud() {
   const s = jeu.vu, reste = s.extract || s.left, sec = Math.max(0, Math.ceil(reste));
   $('temps').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -287,13 +295,14 @@ function hud() {
   let g;
   if (s.spy) {
     const ici = s.spy.special, near = s.spy.near;
-    g = '<h3>Tes missions</h3><ol>' + s.spy.missions.map(q => `<li class="${q.done ? 'fait' : ''}">${texte(q.txt)}${q.cible !== undefined ? ' ' + (CAST[q.cible]?.nom || '') : ''}${q.done ? '' : `<i style="width:${(q.p * 100).toFixed(0)}%"></i>`}</li>`).join('') + '</ol>';
+    const A = s.spy.ally; g = (s.spy.mort ? '<h3>Tu es abattu</h3><p>Tu suis ton allié. Il peut encore gagner pour vous deux.</p>' : '<h3>Tes missions</h3>') + '<ol' + (s.spy.mort ? ' hidden' : '') + '>' + s.spy.missions.map(q => `<li class="${q.done ? 'fait' : ''}">${texte(q.txt)}${q.cible !== undefined ? ' ' + (CAST[q.cible]?.nom || '') : ''}${q.done ? '' : `<i style="width:${(q.p * 100).toFixed(0)}%"></i>`}</li>`).join('') + '</ol>';
+    g += suiteAlliee(A);
     const l = []; if (ici) l.push(`<kbd>R</kbd> ${{ micro: 'Poser le micro', photo: 'Prendre la photo', contact: 'Murmurer' }[ici]}`); if (near >= 0) l.push(`<kbd>E</kbd> ${decor.layout.props[near].def.label}`);
     const h = l.join(' &nbsp; '); if (h !== jeu.inv) { jeu.inv = h; $('invite').innerHTML = h; }
     const pret = s.spy.montre <= 0; $('montre').textContent = s.extract ? '' : pret ? `F : +${MONTRE.gain} s` : `Montre dans ${Math.ceil(s.spy.montre)} s`; $('montre').className = pret ? 'pret' : '';
   } else {
     const n = s.sniper;
-    g = '<h3>L\'espion doit</h3><ol>' + n.missions.map(([t, f]) => `<li class="${f ? 'fait' : ''}">${texte(t)}</li>`).join('') + `</ol><p>${n.reload > 0 ? `Rechargement… ${Math.ceil(n.reload)} s` : 'Balle prête'}</p>`;
+    g = (n.espions > 1 ? `<h3>${n.vifs > 1 ? 'Les deux espions doivent' : 'Le dernier espion doit'}</h3><ol>` : '<h3>L\'espion doit</h3><ol>') + n.missions.map(([t, f]) => `<li class="${f ? 'fait' : ''}">${texte(t)}</li>`).join('') + `</ol><p>${n.reload > 0 ? `Rechargement… ${Math.ceil(n.reload)} s` : 'Balle prête'}</p>`;
     $('montre').textContent = '';
   }
   if (g !== jeu.html) { jeu.html = g; $('gauche').innerHTML = g; }
@@ -303,22 +312,28 @@ const RAISONS = {
   spy: { spy_shot: ['Démasqué', 'Le sniper t\'a reconnu parmi les bots.'], bot_shot: ['Gagné', 'Le sniper a abattu un vrai bot.'], extracted: ['Gagné', 'Cinq missions accomplies sans te faire repérer.'], timeout: ['Perdu', 'Le temps est écoulé avant la fin de tes missions.'] },
   sniper: { spy_shot: ['Gagné', 'C\'était bien l\'humain.'], bot_shot: ['Perdu', 'Tu as abattu un vrai bot. L\'espion est marqué en rouge.'], extracted: ['Perdu', 'L\'espion a fini ses missions et s\'est échappé.'], timeout: ['Gagné', 'L\'espion n\'a pas fini à temps.'] },
 };
+const TRIO = {
+  spy: { spy_shot: ['Démasqués', 'Le sniper vous a eus tous les deux.'], extracted: ['Gagné', 'Toutes les missions sont faites, et il reste un espion debout.'], timeout: ['Perdu', 'Le temps est écoulé avant la fin des missions.'] },
+  sniper: { spy_shot: ['Gagné', 'Les deux espions sont tombés.'], bot_shot: ['Perdu', 'Tu as abattu un vrai bot. Les espions sont marqués en rouge.'], extracted: ['Perdu', 'Les espions ont fini leurs missions et se sont échappés.'], timeout: ['Gagné', 'Les espions n\'ont pas fini à temps.'] },
+};
 function finir() {
-  const o = jeu.vu.over, gagne = o.winner === jeu.role, [t, p] = RAISONS[jeu.role][o.reason];
+  const o = jeu.vu.over, trio = jeu.source.total === 3, gagne = o.winner === jeu.role, [t, p] = { ...RAISONS[jeu.role], ...(trio && TRIO[jeu.role]) }[o.reason];
   jeu.fini = performance.now(); jeu.lunette = false; touches.clear();
-  jeu.marque[o.spy] = 3;
+  for (const id of o.spies) jeu.marque[id] = 3;
   setTimeout(() => son(gagne ? 'gagne' : 'perdu'), 700);
   const partie = jeu;
   setTimeout(() => {
     if (jeu !== partie) return;
     document.exitPointerLock?.();
     $('fin').className = gagne ? 'gagne' : 'perdu'; $('finTitre').textContent = t; $('finTxt').textContent = p;
-    $('rejouer').textContent = jeu.source.reseau ? 'Revanche (rôles inversés)' : 'Rejouer';
+    $('rejouer').textContent = trio ? 'Rejouer (le sniper change)' : jeu.source.reseau ? 'Revanche (rôles inversés)' : 'Rejouer';
     $('pause').hidden = true; $('fin').hidden = false; $('hud').hidden = true;
   }, 1600);
 }
 
 const V = new THREE.Vector3(), W = new THREE.Vector3(), HAUT = new THREE.Vector3(0, 1, 0);
+/** Personnage suivi par la caméra : soi, ou son allié une fois abattu. */
+function suivi() { const s = jeu.vu.spy; return s.mort && s.ally && !s.ally.mort && !jeu.vu.over ? s.ally.id : s.you; }
 function cadrer(dt, t) {
   let fov = 50;
   if (persos[0]) for (const q of persos) q.group.visible = true;
@@ -329,7 +344,7 @@ function cadrer(dt, t) {
   } else {
     if (camera.view?.enabled) camera.clearViewOffset();
     if (jeu.role === 'spy') {
-      const c = jeu.chars[jeu.vu.spy.you]; if (jeu.cam.yaw === null) jeu.cam.yaw = c.yaw;
+      const c = jeu.chars[suivi()]; if (jeu.cam.yaw === null) jeu.cam.yaw = c.yaw;
       const { yaw, pitch } = jeu.cam, d = dirOf(yaw, -pitch), q = decor.map, o = { x: c.x, y: 1.6, z: c.z }, ar = d.map(v => -v);
       // La caméra recule jusqu'au premier mur, façade ou plafond
       let l = 2.9; for (const w of decor.boites) if (w.y1 > 1.5) l = Math.min(l, rayBox(o, ar, { ...w, x0: w.x0 - .14, x1: w.x1 + .14, z0: w.z0 - .14, z1: w.z1 + .14 }));
@@ -338,7 +353,7 @@ function cadrer(dt, t) {
       l = Math.max(.05, l); jeu.recule = jeu.recule === undefined || l < jeu.recule ? l : jeu.recule + (l - jeu.recule) * (1 - Math.exp(-dt * 6)); l = jeu.recule;
       const cote = Math.min(.35, l * .13), sx = -Math.cos(yaw) * cote, sz = Math.sin(yaw) * cote;
       camera.position.set(o.x + ar[0] * l + sx, o.y + ar[1] * l, o.z + ar[2] * l + sz); camera.lookAt(camera.position.x + d[0], camera.position.y + d[1], camera.position.z + d[2]); fov = 60;
-      persos[jeu.vu.spy.you].group.visible = l > .75;
+      persos[suivi()].group.visible = l > .75;
     } else {
       if (actif()) deplacerSniper(dt);
       jeu.recul = Math.max(0, (jeu.recul || 0) - dt * 2.5);
@@ -356,10 +371,10 @@ function reperes(dt, t) {
   const espion = !jeu.demo && jeu.role === 'spy' && !jeu.fini;
   anneau.visible = laser.visible = impact.visible = espion; for (const q of balises) q.s.visible = q.r.visible = false;
   if (espion) {
-    const s = jeu.vu.spy, c = jeu.chars[s.you];
+    const s = jeu.vu.spy, c = jeu.chars[suivi()];
     anneau.position.set(c.x, .03, c.z);
     let i = 0;
-    s.missions.forEach((q, n) => q.rep.forEach(p => {
+    if (!s.mort) s.missions.forEach((q, n) => q.rep.forEach(p => {
       const B = balises[i++]; if (!B) return; const o = p.c !== undefined ? jeu.chars[p.c] : { x: p[0], z: p[1] };
       B.s.material = NUMEROS[n]; B.s.visible = true; B.s.position.set(o.x, (p.c !== undefined ? 2.15 : p[2] ? 1.3 : 2.7) + Math.sin(t * 2.5 + i) * .05, o.z); B.s.scale.setScalar(echelle(B.s, .075));
       if (p[2]) { B.r.visible = true; B.r.position.set(o.x, .03, o.z); }
@@ -376,6 +391,7 @@ function reperes(dt, t) {
     $('danger').style.opacity = vise ? .8 : 0;
     if (vise && (jeu.coeur -= dt) <= 0) { son('coeur'); jeu.coeur = .85; }
   } else $('danger').style.opacity = 0;
+  if (espion && jeu.vu.spy.ally) jeu.marque[jeu.vu.spy.ally.id] = 4;
   marques.forEach((s, i) => {
     const m = jeu.demo ? 0 : jeu.marque[i], c = jeu.chars[i]; s.visible = !!m && !!c;
     if (!s.visible) return;

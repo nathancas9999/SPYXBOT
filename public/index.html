@@ -17,7 +17,8 @@
   <h1 class="titre">SPY<b>X</b>BOT</h1>
   <p class="pitch">Quinze bots, un humain déguisé, une balle.</p>
   <div class="duel">
-    <h2>Jouer à deux</h2>
+    <h2>Jouer entre amis</h2>
+    <div class="ligne"><span id="lTotal">Joueurs</span><div class="choix" id="total" role="group" aria-labelledby="lTotal"></div></div>
     <div class="ligne"><span id="lDuo">Je commence en</span><div class="choix" id="duo" role="group" aria-labelledby="lDuo"></div></div>
     <button id="creer">Créer une partie</button>
     <form id="rejoindre"><label for="code">ou rejoindre avec un code</label><input id="code" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false"><button>Rejoindre</button></form>
@@ -32,7 +33,7 @@
   <p id="info" role="status"></p>
 </section>
 
-<section id="attente" hidden><p>Code de la partie</p><p id="codeGrand"></p><p id="attenteTxt"></p><button id="copier" hidden>Copier le lien d'invitation</button><button id="annuler">Annuler</button></section>
+<section id="attente" hidden><p id="attenteNom">Code de la partie</p><p id="codeGrand"></p><p id="attenteTxt"></p><button id="copier" hidden>Copier le lien d'invitation</button><button id="annuler">Annuler</button></section>
 
 <section id="hud" hidden>
   <div id="temps">2:00</div>

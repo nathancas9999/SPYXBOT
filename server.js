@@ -32,15 +32,15 @@ const say = (ws, m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
 function leave(ws) {
   const { room, code } = ws;
   if (!room) return;
-  rooms.delete(code);
-  for (const p of room.joueurs) p.room = null;
-  room.quitter(ws);
+  const membres = room.joueurs;
+  ws.room = null;
+  if (room.quitter(ws)) { rooms.delete(code); for (const p of membres) p.room = null; }
 }
 
 function handle(ws, m) {
   if (m.k === 'create' && !ws.room) {
     do ws.code = nouveauCode(); while (rooms.has(ws.code));
-    rooms.set(ws.code, ws.room = new Salle(m.map));
+    rooms.set(ws.code, ws.room = new Salle(m.map, m.total));
     ws.room.entrer(ws, m.role);
     say(ws, { k: 'room', code: ws.code });
   } else if (m.k === 'join' && !ws.room) {
